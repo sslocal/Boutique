@@ -255,6 +255,7 @@ footer b{color:var(--text2)}
     <div class="field"><label>Réception</label><div class="seg">
       <label id="mPick"><input type="radio" name="mode" value="pickup"><span>Ramassage<small>Courriel quand c'est prêt</small></span></label>
       <label id="mDel"><input type="radio" name="mode" value="delivery"><span>Livraison<small>À votre adresse</small></span></label></div></div>
+    <div class="field" id="cityF" hidden><label for="fCity">Ville de ramassage <span class="req">*</span></label><select id="fCity"><option value="">Choisir une ville</option><option>Longueuil</option><option>St-Hyacinthe</option><option>Trois-Rivières</option></select></div>
     <div class="note-i" id="pickInfo" hidden><svg class="i"><use href="#i-store"/></svg><span></span></div>
     <div class="field" id="addrF" hidden><label for="fAddr">Adresse de livraison <span class="req">*</span></label><input id="fAddr" autocomplete="street-address" maxlength="200" placeholder="No, rue, ville, code postal"></div>
     <div class="field"><label>Paiement</label><div class="seg">
@@ -290,7 +291,7 @@ footer b{color:var(--text2)}
    RELAY_URL vide  = boutique « bientôt disponible » en ligne ; simulation si ouvert depuis le PC (file://)
    RELAY_URL rempli = relais Google en ligne (production)            */
 const RELAY_URL='https://script.google.com/macros/s/AKfycbyi5Ee36wPPmtzor8i_SMRASC9PzWajeAXjpo8nSoC9XJzcUnw-_CFqDxQoRXKwn2eY/exec';
-const VERSION='CLIENT 2';
+const VERSION='CLIENT 3';
 window.TEST_LOCAL=!RELAY_URL&&location.protocol==='file:';
 /* ===================== RELAIS DE TEST (simule le futur relais Google en ligne) ===================== */
 const RELAY_KEY='SSL_TEST_RELAY_v1';
@@ -362,13 +363,13 @@ const RelayTest={
     const total=items.reduce((a,i)=>a+i.price*i.qty,0);
     if(typeof r.url==='string'&&/^(https?:|file:)/.test(r.url))s.clientUrl=r.url.split(/[?#]/)[0].slice(0,300); /* en ligne : adresse fixe */
     const tk=Array.from(crypto.getRandomValues(new Uint8Array(9)),b=>'abcdefghjkmnpqrstuvwxyz23456789'[b%31]).join('');
-    const ref='W-'+(++s.seq),o={id:'w'+Date.now().toString(36)+Math.random().toString(36).slice(2,6),ref,tk,created:Date.now(),name,email,phone,mode,address:mode==='delivery'?address:'',pay,note:String(r.note||'').trim().slice(0,300),items,total,status:'received',history:[{s:'received',ts:Date.now()}],imported:false};
+    const ref='W-'+(++s.seq),o={id:'w'+Date.now().toString(36)+Math.random().toString(36).slice(2,6),ref,tk,created:Date.now(),name,email,phone,mode,address:mode==='delivery'?address:'',city:mode==='pickup'?String(r.city||'').slice(0,40):'',pay,note:String(r.note||'').trim().slice(0,300),items,total,status:'received',history:[{s:'received',ts:Date.now()}],imported:false};
     s.orders.push(o);
       s.mail.unshift({id:Date.now().toString(36)+'s',to:'commandes@ss-local.com (alerte boutique)',subject:`Nouvelle commande ${ref} – ${name} – ${this.money(total)}`,body:`Client : ${name}\nCourriel : ${email}\nTéléphone : ${phone||'-'}\n`+(mode==='delivery'?`Livraison : ${address}`:'Ramassage')+`\nPaiement : ${pay}\n\n${this.lines(o)}`,ts:Date.now()});
     this.mail(s,o,`${c.shop} – Commande ${ref} reçue`,`Bonjour ${name},\n\nNous avons bien reçu votre commande ${ref}. Elle sera confirmée sous peu.\n\n${this.lines(o)}\n\n`+(mode==='delivery'?`Livraison : ${address}`:'Ramassage en boutique')+`\nPaiement : ${pay}\n\nMerci,\n${c.shop}`);
     this.write(s);return {ok:true,ref,tk,total,email};},
   track(ref,key){key=String(key||'').trim().toLowerCase();const o=this.st().orders.find(x=>x.ref.toLowerCase()===String(ref).trim().toLowerCase()&&key&&(x.email===key||x.tk===key));
-    if(!o)return null;return {ref:o.ref,status:o.status,history:o.history,items:o.items,total:o.total,mode:o.mode,pay:o.pay,created:o.created,email:o.email};},
+    if(!o)return null;return {ref:o.ref,status:o.status,history:o.history,items:o.items,total:o.total,mode:o.mode,city:o.city||'',pay:o.pay,created:o.created,email:o.email};},
   mails(){return this.st().mail;}
 };
 function testMailbox(){
@@ -452,7 +453,7 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape')closeSheets();});
 function openCheckout(){
   if(!cart.length)return;if(!CAT.open)return toast('La boutique est fermée','err');
   const me=JSON.parse(localStorage.getItem(ME_KEY)||'{}');
-  ['Name','Email','Phone','Addr'].forEach(k=>{const el=$('#f'+k);if(!el.value&&me[k])el.value=me[k];});
+  ['Name','Email','Phone','Addr','City'].forEach(k=>{const el=$('#f'+k);if(!el.value&&me[k])el.value=me[k];});
   $('#mPick').hidden=!CAT.pickup;$('#mDel').hidden=!CAT.delivery;$('#pCash').hidden=!CAT.cash;$('#pInt').hidden=!CAT.interac;
   const pm=document.querySelector('input[name=mode]:checked');if(!pm||(pm.value==='pickup'&&!CAT.pickup)||(pm.value==='delivery'&&!CAT.delivery))document.querySelector(`input[name=mode][value=${CAT.pickup?'pickup':'delivery'}]`).checked=true;
   const pp=document.querySelector('input[name=pay]:checked');if(!pp||(pp.value==='Comptant'&&!CAT.cash)||(pp.value==='Interac'&&!CAT.interac))document.querySelector(`input[name=pay][value=${CAT.cash?'Comptant':'Interac'}]`).checked=true;
@@ -460,7 +461,7 @@ function openCheckout(){
   $('#coRecap').innerHTML=cart.map(l=>{const p=P(l.id);return `<div class="ln"><span>${esc(p.name)} × ${l.qty}</span><span>${money(p.price*l.qty)}</span></div>`;}).join('')+`<div class="ln"><span>Total</span><span>${money(cartTotal())}</span></div>`;
   coOpenedAt=Date.now();openSheet('coSheet');
 }
-function modeChanged(){const d=(document.querySelector('input[name=mode]:checked')||{}).value==='delivery';$('#addrF').hidden=!d;$('#phReq').hidden=!d;
+function modeChanged(){const d=(document.querySelector('input[name=mode]:checked')||{}).value==='delivery';$('#addrF').hidden=!d;$('#cityF').hidden=d;$('#phReq').hidden=!d;
   const pi=$('#pickInfo');pi.hidden=d||!(CAT&&CAT.pickupInfo);pi.querySelector('span').textContent=CAT&&CAT.pickupInfo?'Ramassage : '+CAT.pickupInfo:'';}
 document.querySelectorAll('input[name=mode]').forEach(r=>r.onchange=modeChanged);
 async function submitOrder(){
@@ -468,13 +469,14 @@ async function submitOrder(){
   if(v('Name').length<2)return err('Indiquez votre nom.');
   if(!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v('Email')))return err('Indiquez un courriel valide.');
   if(mode==='delivery'&&v('Addr').length<6)return err('Indiquez votre adresse de livraison.');
+    if(mode==='pickup'&&!v('City'))return err('Choisissez la ville de ramassage.');
   if(mode==='delivery'&&v('Phone').replace(/\D/g,'').length<10)return err('Un téléphone est requis pour la livraison.');
   if(!$('#fConsent').checked)return err('Veuillez cocher la case de consentement.');
   const b=$('#coBtn');b.disabled=true;err('');
   try{
-    const r=await RELAY.submit({items:cart.map(l=>({id:l.id,qty:l.qty})),name:v('Name'),email:v('Email'),phone:v('Phone'),mode,address:v('Addr'),pay,note:v('Note'),consent:true,hp:$('#fWeb').value,elapsed:Date.now()-coOpenedAt,url:location.href});
+    const r=await RELAY.submit({items:cart.map(l=>({id:l.id,qty:l.qty})),name:v('Name'),email:v('Email'),phone:v('Phone'),mode,address:v('Addr'),city:mode==='pickup'?v('City'):'',pay,note:v('Note'),consent:true,hp:$('#fWeb').value,elapsed:Date.now()-coOpenedAt,url:location.href});
     if(!r||!r.ok){err(r&&r.err||'Envoi impossible. Réessayez.');await loadCatalog();return;}
-    localStorage.setItem(ME_KEY,JSON.stringify({Name:v('Name'),Email:v('Email'),Phone:v('Phone'),Addr:v('Addr')}));
+    localStorage.setItem(ME_KEY,JSON.stringify({Name:v('Name'),Email:v('Email'),Phone:v('Phone'),Addr:v('Addr'),City:v('City')}));
     const mine=JSON.parse(localStorage.getItem(MINE_KEY)||'[]');mine.unshift({ref:r.ref,email:r.email,tk:r.tk,ts:Date.now(),total:r.total});localStorage.setItem(MINE_KEY,JSON.stringify(mine.slice(0,20)));
     $('#dRef').textContent=r.ref;lastDone=r.ref;
     $('#dTxt').innerHTML=`Un courriel de confirmation avec un <b>lien de suivi</b> a été envoyé à <b>${esc(r.email)}</b>${window.TEST_LOCAL?' (visible dans « Courriels envoyés »)':''}. ${mode==='pickup'?'Vous recevrez un courriel dès que votre commande sera prête.':'Vous serez averti dès que la boutique confirmera votre commande.'}`;
@@ -506,7 +508,7 @@ async function doTrack(){
     ${o.status==='ready'&&CAT&&CAT.pickupInfo?`<div class="note-i" style="margin-bottom:12px">${ic('store')}<span><b>Votre commande vous attend.</b><br>${esc(CAT.pickupInfo)}</span></div>`:''}
     <div class="steps">${steps}</div>
     <div class="recap" style="margin-top:6px">${o.items.map(i=>`<div class="ln"><span>${esc(i.name)} × ${i.qty}</span><span>${money(i.price*i.qty)}</span></div>`).join('')}<div class="ln"><span>Total</span><span>${money(o.total)}</span></div></div>
-    <div class="mut" style="margin-top:10px">${pk?'Ramassage':'Livraison'} · Paiement : ${esc(o.pay)}${o.history.some(h=>h.s==='updated')?' · commande ajustée par la boutique':''}</div></div>`;
+    <div class="mut" style="margin-top:10px">${pk?'Ramassage'+(o.city?' : '+esc(o.city):''):'Livraison'} · Paiement : ${esc(o.pay)}${o.history.some(h=>h.s==='updated')?' · commande ajustée par la boutique':''}</div></div>`;
 }
 /* ---- lien de suivi recu par courriel : ?ref=W-1001&t=... ---- */
 function openFromLink(){const u=new URLSearchParams(location.search),ref=u.get('ref'),t=u.get('t');if(!ref||!t)return;
